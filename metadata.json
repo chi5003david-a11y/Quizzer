@@ -1,0 +1,6 @@
+{
+  "name": "Examora AI",
+  "description": "An intelligent learning assessment platform that transforms study materials into personalized examinations with AI grading and deep performance analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
