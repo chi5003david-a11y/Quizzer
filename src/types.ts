@@ -2,6 +2,32 @@ export type DifficultyLevel = 'easy' | 'medium' | 'hard' | 'expert';
 
 export type QuestionType = 'multiple_choice' | 'true_false' | 'short_answer';
 
+export type LearnerCategory =
+  | 'secondary_school_student'
+  | 'university_student'
+  | 'independent_learner';
+
+export const LEARNER_CATEGORY_LABELS: Record<LearnerCategory, string> = {
+  secondary_school_student: 'Secondary school student',
+  university_student: 'University student',
+  independent_learner: 'Independent learner',
+};
+
+export interface UserProfile {
+  uid: string;
+  firstName: string;
+  lastName: string;
+  username: string;
+  usernameLower: string;
+  email: string;
+  phoneNumber?: string;
+  profileImageUrl?: string;
+  learnerCategory: LearnerCategory;
+  institution?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -106,8 +132,8 @@ export interface Question {
   difficulty: DifficultyLevel;
   topic: string;
   subtopic?: string;
-  options?: string[]; // 4 options for MCQs, 2 for T/F
-  correctAnswer: number | string; // index for MCQ (0..3) or boolean string 'True'/'False' or expected answer text
+  options?: string[];
+  correctAnswer: number | string;
   explanation: string;
   conceptTested: string;
   rubricGuidance?: string;
@@ -125,7 +151,7 @@ export interface Exam {
   questionCount: number;
   difficulty: DifficultyLevel;
   questionTypes: QuestionType[];
-  timeLimitMinutes: number; // 0 = no timer
+  timeLimitMinutes: number;
   createdAt: string;
   questions: Question[];
   isWeakTopicPractice?: boolean;
@@ -144,7 +170,7 @@ export interface QuestionReview {
   studentAnswer: string | number;
   correctAnswer: string | number;
   isCorrect: boolean;
-  score: number; // 0 to 1
+  score: number;
   explanation: string;
   misconception?: string;
   correctConcept?: string;

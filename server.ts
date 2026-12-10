@@ -1,10 +1,93 @@
-import express from "express";
+import express, { Request, Response, NextFunction } from "express";
+import fs from "fs";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
+import { initializeApp as initializeAdminApp, getApps, getApp } from "firebase-admin/app";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
 
 dotenv.config();
+
+// Load Firebase projectId from provisioned config for ID token verification (requires no IAM)
+function getFirebaseProjectId(): string | null {
+  try {
+    const configPath = path.join(process.cwd(), "firebase-applet-config.json");
+    if (!fs.existsSync(configPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    if (!raw?.projectId || raw.projectId === "remixed-project-id") return null;
+    return String(raw.projectId);
+  } catch (err) {
+    console.warn("Unable to read firebase-applet-config.json:", err);
+    return null;
+  }
+}
+
+const firebaseProjectId = getFirebaseProjectId();
+const adminApp = firebaseProjectId
+  ? getApps().length
+    ? getApp()
+    : initializeAdminApp({ projectId: firebaseProjectId })
+  : null;
+
+interface AuthenticatedRequest extends Request {
+  authUser?: {
+    uid: string;
+    email: string;
+    emailVerified: boolean;
+  };
+}
+
+async function requireVerifiedAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) {
+  if (!adminApp) {
+    return res.status(503).json({
+      error: "Authentication service is not configured on the server.",
+      code: "AUTH_NOT_CONFIGURED",
+    });
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({
+      error: "Authentication required. Please sign in to continue.",
+      code: "MISSING_TOKEN",
+    });
+  }
+
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    return res.status(401).json({
+      error: "Invalid authorization header.",
+      code: "EMPTY_TOKEN",
+    });
+  }
+
+  try {
+    const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
+    if (!decoded.email_verified) {
+      return res.status(403).json({
+        error: "Please verify your email address before accessing this resource.",
+        code: "EMAIL_NOT_VERIFIED",
+      });
+    }
+
+    req.authUser = {
+      uid: decoded.uid,
+      email: decoded.email || "",
+      emailVerified: !!decoded.email_verified,
+    };
+    return next();
+  } catch (err: any) {
+    return res.status(401).json({
+      error: "Your session has expired or is invalid. Please sign in again.",
+      code: err?.code || "INVALID_TOKEN",
+    });
+  }
+}
 
 const app = express();
 const PORT = 3000;
@@ -536,7 +619,30 @@ app.get("/api/health", (req, res) => {
     status: "ok",
     timestamp: new Date().toISOString(),
     hasGeminiKey: !!process.env.GEMINI_API_KEY,
+    authConfigured: !!adminApp,
   });
+});
+
+// Server-side session verification endpoint
+app.get("/api/auth/session", async (req: AuthenticatedRequest, res: Response) => {
+  if (!adminApp) {
+    return res.status(503).json({ authenticated: false, error: "Auth not configured" });
+  }
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({ authenticated: false, error: "Missing token" });
+  }
+  try {
+    const decoded = await getAdminAuth(adminApp).verifyIdToken(authHeader.slice(7).trim());
+    return res.json({
+      authenticated: true,
+      uid: decoded.uid,
+      email: decoded.email || "",
+      emailVerified: !!decoded.email_verified,
+    });
+  } catch {
+    return res.status(401).json({ authenticated: false, error: "Invalid or expired session" });
+  }
 });
 
 /**
@@ -544,7 +650,7 @@ app.get("/api/health", (req, res) => {
  * Extracts full Knowledge Base: raw text, semantic content chunks, verified facts,
  * definitions, examples, processes, topics, learning objectives, and document quality.
  */
-app.post("/api/materials/analyze", async (req, res) => {
+app.post("/api/materials/analyze", requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { titleHint, fileType, fileName, textContent, base64Data, mimeType } = req.body;
 
@@ -831,7 +937,7 @@ Return a structured JSON object strictly matching the schema.`;
  * Retrieves relevant content chunks, applies strict assessment prompts, and passes
  * candidate questions through the Question Validation Agent.
  */
-app.post("/api/exams/generate", async (req, res) => {
+app.post("/api/exams/generate", requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const {
       materialSummary,
@@ -1254,7 +1360,7 @@ Return a JSON object with 'validations' array.`;
  * calculates topic mastery percentages, identifies strong vs weak areas,
  * diagnoses misconceptions, and generates actionable AI insights.
  */
-app.post("/api/exams/grade", async (req, res) => {
+app.post("/api/exams/grade", requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { exam, studentAnswers, timeTakenSeconds = 0 } = req.body;
 

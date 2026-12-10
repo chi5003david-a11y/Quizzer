@@ -1,0 +1,447 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Learner account profile stored privately per authenticated Firebase user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "firstName": {
+          "type": "string",
+          "description": "Learner first name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Learner last name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique display username.",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-zA-Z0-9_.-]{3,30}$"
+        },
+        "usernameLower": {
+          "type": "string",
+          "description": "Lowercase normalized username for uniqueness enforcement.",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-z0-9_.-]{3,30}$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "Optional contact phone number.",
+          "maxLength": 24,
+          "pattern": "^(\\+?[0-9()\\-\\s]{7,24})?$"
+        },
+        "profileImageUrl": {
+          "type": "string",
+          "description": "Optional HTTPS profile avatar URL.",
+          "maxLength": 512,
+          "pattern": "^(https://.*)?$"
+        },
+        "learnerCategory": {
+          "type": "string",
+          "description": "Educational learner category.",
+          "enum": [
+            "secondary_school_student",
+            "university_student",
+            "independent_learner"
+          ]
+        },
+        "institution": {
+          "type": "string",
+          "description": "School, college, or university name where applicable.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "firstName",
+        "lastName",
+        "username",
+        "usernameLower",
+        "email",
+        "learnerCategory",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Zero-PII handle reservation mapping lowercase username to owner UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of reservation."
+        }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "StudyMaterialRecord": {
+      "title": "StudyMaterialRecord",
+      "description": "Structured indexed study material belonging to a learner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "fileType": {
+          "type": "string",
+          "enum": ["pdf", "image", "text", "scanned_note"]
+        },
+        "fileSize": {
+          "type": "number"
+        },
+        "uploadDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "qualityStatus": {
+          "type": "object"
+        },
+        "stats": {
+          "type": "object"
+        },
+        "topics": {
+          "type": "array"
+        },
+        "learningObjectives": {
+          "type": "array"
+        },
+        "rawExtractedText": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "contentChunks": {
+          "type": "array"
+        },
+        "facts": {
+          "type": "array"
+        },
+        "examples": {
+          "type": "array"
+        },
+        "processes": {
+          "type": "array"
+        },
+        "definitions": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "fileName",
+        "fileType",
+        "fileSize",
+        "uploadDate",
+        "summary",
+        "qualityStatus",
+        "stats",
+        "topics",
+        "learningObjectives",
+        "createdAt"
+      ]
+    },
+    "ExamRecord": {
+      "title": "ExamRecord",
+      "description": "Generated adaptive examination belonging to a learner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "materialIds": {
+          "type": "array"
+        },
+        "materialTitles": {
+          "type": "array"
+        },
+        "selectedTopics": {
+          "type": "array"
+        },
+        "questionCount": {
+          "type": "number"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "medium", "hard", "expert"]
+        },
+        "questionTypes": {
+          "type": "array"
+        },
+        "timeLimitMinutes": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "questions": {
+          "type": "array"
+        },
+        "isWeakTopicPractice": {
+          "type": "boolean"
+        },
+        "sourceGroundingStatus": {
+          "type": "object"
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "materialIds",
+        "materialTitles",
+        "selectedTopics",
+        "questionCount",
+        "difficulty",
+        "questionTypes",
+        "timeLimitMinutes",
+        "createdAt",
+        "questions",
+        "serverCreatedAt"
+      ]
+    },
+    "ExamAttemptRecord": {
+      "title": "ExamAttemptRecord",
+      "description": "Immutable graded exam attempt record belonging to a learner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "examId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "examTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "materialTitles": {
+          "type": "array"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "medium", "hard", "expert"]
+        },
+        "startedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "submittedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "timeTakenSeconds": {
+          "type": "number"
+        },
+        "totalQuestions": {
+          "type": "number"
+        },
+        "correctAnswers": {
+          "type": "number"
+        },
+        "scorePercentage": {
+          "type": "number"
+        },
+        "performanceTier": {
+          "type": "string",
+          "enum": ["outstanding", "excellent", "good", "improving", "needs_practice"]
+        },
+        "performanceRemarkTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "performanceRemarkBody": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "topicBreakdown": {
+          "type": "array"
+        },
+        "strongTopics": {
+          "type": "array"
+        },
+        "weakTopics": {
+          "type": "array"
+        },
+        "aiInsight": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "recommendedNextStep": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "reviews": {
+          "type": "array"
+        },
+        "isWeakTopicPractice": {
+          "type": "boolean"
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "examId",
+        "userId",
+        "examTitle",
+        "materialTitles",
+        "difficulty",
+        "startedAt",
+        "submittedAt",
+        "timeTakenSeconds",
+        "totalQuestions",
+        "correctAnswers",
+        "scorePercentage",
+        "performanceTier",
+        "performanceRemarkTitle",
+        "performanceRemarkBody",
+        "topicBreakdown",
+        "strongTopics",
+        "weakTopics",
+        "aiInsight",
+        "recommendedNextStep",
+        "reviews",
+        "serverCreatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private learner profile document keyed by Firebase Auth UID."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": {
+        "$ref": "#/entities/UsernameReservation"
+      },
+      "description": "Unique lowercase username reservation mapped to owner UID without PII."
+    },
+    "/users/{userId}/materials/{materialId}": {
+      "schema": {
+        "$ref": "#/entities/StudyMaterialRecord"
+      },
+      "description": "Learner-scoped indexed study material records."
+    },
+    "/users/{userId}/exams/{examId}": {
+      "schema": {
+        "$ref": "#/entities/ExamRecord"
+      },
+      "description": "Learner-scoped generated exams."
+    },
+    "/users/{userId}/attempts/{attemptId}": {
+      "schema": {
+        "$ref": "#/entities/ExamAttemptRecord"
+      },
+      "description": "Learner-scoped graded exam attempts."
+    }
+  }
+}

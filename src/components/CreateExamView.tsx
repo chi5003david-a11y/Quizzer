@@ -1,20 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import {
   Sparkles,
-  BookOpen,
   CheckCircle2,
-  Clock,
-  HelpCircle,
-  BarChart2,
-  Sliders,
-  Layers,
   ArrowRight,
-  ShieldAlert,
-  Flame,
-  Zap,
+  BookOpen,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { DifficultyLevel, QuestionType, Exam, Question } from '../types';
+import { authorizedFetch } from '../lib/apiClient';
+import { DifficultyLevel, QuestionType, Exam } from '../types';
+import { Button, Card, StatusBanner, inputBaseClass } from './ui/DesignPrimitives';
 
 interface CreateExamViewProps {
   initialMaterialId?: string;
@@ -29,9 +23,8 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
   onExamStarted,
   onCancel,
 }) => {
-  const { materials, startExam, user } = useApp();
+  const { materials, startExam, firebaseUser, loadSampleStudyKit } = useApp();
 
-  // Selected Material IDs
   const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>(() => {
     if (initialMaterialId && materials.some((m) => m.id === initialMaterialId)) {
       return [initialMaterialId];
@@ -39,40 +32,38 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
     return materials.length > 0 ? [materials[0].id] : [];
   });
 
-  // Selected Topics
-  const [testAllTopics, setTestAllTopics] = useState(true);
+  const [testAllTopics, setTestAllTopics] = useState(
+    !(initialSelectedTopics && initialSelectedTopics.length > 0)
+  );
   const [selectedTopicNames, setSelectedTopicNames] = useState<string[]>(initialSelectedTopics || []);
 
-  // Question Count
   const [questionCount, setQuestionCount] = useState<number>(10);
   const [customQuestionCount, setCustomQuestionCount] = useState<string>('');
-
-  // Difficulty
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
-
-  // Question Types
   const [selectedQuestionTypes, setSelectedQuestionTypes] = useState<QuestionType[]>([
     'multiple_choice',
     'true_false',
     'short_answer',
   ]);
-
-  // Exam Timer in Minutes (0 = No timer)
   const [timeLimitMinutes, setTimeLimitMinutes] = useState<number>(15);
   const [customTimeLimit, setCustomTimeLimit] = useState<string>('');
 
-  // Generation status
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState(0);
   const [generationError, setGenerationError] = useState<string | null>(null);
+  const [loadingSamples, setLoadingSamples] = useState(false);
 
-  // Available topics across chosen materials
   const activeMaterials = materials.filter((m) => selectedMaterialIds.includes(m.id));
   const availableTopics: string[] = Array.from(
     new Set(activeMaterials.flatMap((m) => m.topics.map((t) => t.name)))
   );
 
-  // Update default selected topics when active materials change
+  useEffect(() => {
+    if (selectedMaterialIds.length === 0 && materials.length > 0) {
+      setSelectedMaterialIds([materials[0].id]);
+    }
+  }, [materials, selectedMaterialIds.length]);
+
   useEffect(() => {
     if (testAllTopics) {
       setSelectedTopicNames(availableTopics);
@@ -82,31 +73,27 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
   const toggleMaterial = (id: string) => {
     setSelectedMaterialIds((prev) => {
       if (prev.includes(id)) {
-        if (prev.length === 1) return prev; // keep at least one
+        if (prev.length === 1) return prev;
         return prev.filter((item) => item !== id);
-      } else {
-        return [...prev, id];
       }
+      return [...prev, id];
     });
   };
 
   const toggleTopic = (topicName: string) => {
     setTestAllTopics(false);
     setSelectedTopicNames((prev) =>
-      prev.includes(topicName)
-        ? prev.filter((t) => t !== topicName)
-        : [...prev, topicName]
+      prev.includes(topicName) ? prev.filter((t) => t !== topicName) : [...prev, topicName]
     );
   };
 
   const toggleQuestionType = (type: QuestionType) => {
     setSelectedQuestionTypes((prev) => {
       if (prev.includes(type)) {
-        if (prev.length === 1) return prev; // keep at least 1 type
+        if (prev.length === 1) return prev;
         return prev.filter((t) => t !== type);
-      } else {
-        return [...prev, type];
       }
+      return [...prev, type];
     });
   };
 
@@ -115,22 +102,23 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
       setGenerationError('Please select at least one study material.');
       return;
     }
-    const finalTopics = testAllTopics || selectedTopicNames.length === 0 ? availableTopics : selectedTopicNames;
+    const finalTopics =
+      testAllTopics || selectedTopicNames.length === 0 ? availableTopics : selectedTopicNames;
     if (finalTopics.length === 0) {
       setGenerationError('Please select at least one topic to test.');
       return;
     }
 
     const finalQuestionCount = customQuestionCount ? parseInt(customQuestionCount, 10) : questionCount;
-    if (!finalQuestionCount || finalQuestionCount < 1) {
-      setGenerationError('Please choose a valid number of questions.');
+    if (!finalQuestionCount || finalQuestionCount < 1 || finalQuestionCount > 60) {
+      setGenerationError('Choose between 1 and 60 questions.');
       return;
     }
 
     const finalTimer = customTimeLimit ? parseInt(customTimeLimit, 10) : timeLimitMinutes;
 
     setIsGenerating(true);
-    setGenerationProgress(10);
+    setGenerationProgress(15);
     setGenerationError(null);
 
     const progressTimer = setInterval(() => {
@@ -138,16 +126,19 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
     }, 600);
 
     try {
-      // Gather all knowledge base components from active materials
       const allChunks = activeMaterials.flatMap((m) => m.contentChunks || []);
       const allFacts = activeMaterials.flatMap((m) => m.facts || []);
       const allDefinitions = activeMaterials.flatMap((m) => m.definitions || []);
       const combinedRawText = activeMaterials.map((m) => m.rawExtractedText || m.summary).join('\n\n');
-      const combinedSummary = activeMaterials.map((m) => `Material: ${m.title}\nSummary: ${m.summary}\nTopics: ${m.topics.map((t) => t.name).join(', ')}`).join('\n\n');
+      const combinedSummary = activeMaterials
+        .map(
+          (m) =>
+            `Material: ${m.title}\nSummary: ${m.summary}\nTopics: ${m.topics.map((t) => t.name).join(', ')}`
+        )
+        .join('\n\n');
 
-      const res = await fetch('/api/exams/generate', {
+      const res = await authorizedFetch('/api/exams/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           materialSummary: combinedSummary,
           selectedTopics: finalTopics,
@@ -165,14 +156,13 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
       setGenerationProgress(100);
 
       const data = await res.json();
-
-      if (!data.success || !data.questions || data.questions.length === 0) {
+      if (!res.ok || !data.success || !data.questions || data.questions.length === 0) {
         throw new Error(data.error || data.details || 'Failed to generate questions.');
       }
 
       const generatedExam: Exam = {
         id: `exam_${Date.now()}`,
-        userId: user?.id || 'usr_joshua_1',
+        userId: firebaseUser?.uid || 'guest',
         title: `${difficulty.toUpperCase()} Assessment: ${activeMaterials[0]?.title || 'Custom Exam'}`,
         materialIds: selectedMaterialIds,
         materialTitles: activeMaterials.map((m) => m.title),
@@ -180,7 +170,7 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
         questionCount: data.questions.length,
         difficulty,
         questionTypes: selectedQuestionTypes,
-        timeLimitMinutes: finalTimer,
+        timeLimitMinutes: Number.isNaN(finalTimer) ? 0 : finalTimer,
         createdAt: new Date().toISOString(),
         questions: data.questions,
       };
@@ -189,79 +179,97 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
         setIsGenerating(false);
         startExam(generatedExam);
         onExamStarted();
-      }, 500);
+      }, 450);
     } catch (err: any) {
       clearInterval(progressTimer);
       console.error('Exam generation failed:', err);
       setIsGenerating(false);
-      setGenerationError(err.message || 'Failed to generate exam. Please check server logs.');
+      setGenerationError(err.message || 'Failed to generate exam. Please try again.');
     }
   };
 
+  if (materials.length === 0) {
+    return (
+      <div className="max-w-3xl mx-auto">
+        <Card padding="lg" className="text-center space-y-4">
+          <BookOpen className="w-10 h-10 text-[#77758A] mx-auto" />
+          <h1 className="text-xl font-bold text-[#17152A]">No Study Materials Available</h1>
+          <p className="text-sm text-[#77758A] max-w-md mx-auto">
+            Upload your own notes or load the sample study kit first so EXAMORA AI can ground questions directly in your materials.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <Button variant="outline" onClick={onCancel}>
+              Back to Overview
+            </Button>
+            <Button
+              variant="primary"
+              loading={loadingSamples}
+              onClick={async () => {
+                setLoadingSamples(true);
+                try {
+                  await loadSampleStudyKit();
+                } finally {
+                  setLoadingSamples(false);
+                }
+              }}
+            >
+              Load Sample Study Kit
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-fade-in pb-16">
-      {/* Header */}
+    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
       <div>
-        <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-semibold mb-2">
-          <Sliders className="w-3.5 h-3.5" />
-          <span>Exam Configuration Engine</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-serif">
+        <h1 className="text-2xl font-bold tracking-tight text-[#17152A]">
           Create New Examination
         </h1>
-        <p className="text-sm text-slate-400 mt-1 max-w-2xl">
-          Customize difficulty using Bloom&apos;s Taxonomy standards, choose target topics, select question formats, and establish timer parameters.
+        <p className="text-sm text-[#77758A] mt-1">
+          Select source materials, target topics, Bloom&apos;s cognitive level, question formats, and time limit.
         </p>
       </div>
 
-      {/* Generation Loading State */}
       {isGenerating ? (
-        <div className="rounded-2xl bg-slate-900 border border-indigo-500/40 p-8 sm:p-12 text-center space-y-6 shadow-2xl shadow-indigo-950/60">
-          <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
-            <div className="absolute inset-0 rounded-full border-4 border-indigo-500/20 border-t-indigo-500 animate-spin" />
-            <Sparkles className="w-7 h-7 text-indigo-400 animate-pulse" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-white font-serif">
-              Generating Cognitive {difficulty.toUpperCase()} Questions
+        <Card padding="lg" className="text-center space-y-6">
+          <div className="w-14 h-14 rounded-full border-4 border-[#EFEFFB] border-t-[#7655D9] animate-spin mx-auto" />
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-[#17152A]">
+              Generating {difficulty.toUpperCase()} Examination
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-              Examora AI is strictly grounding each question and creating realistic distractors from your study material...
+            <p className="text-sm text-[#77758A] max-w-md mx-auto">
+              Synthesizing grounded questions and validating each item against your study chunks...
             </p>
           </div>
-          {/* Progress Bar */}
-          <div className="max-w-sm mx-auto w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
+          <div className="max-w-sm mx-auto w-full bg-[#EFEFFB] rounded-full h-2 overflow-hidden">
             <div
-              className="bg-gradient-to-r from-indigo-500 to-blue-500 h-full rounded-full transition-all duration-300"
+              className="bg-[#7655D9] h-full rounded-full transition-all duration-300"
               style={{ width: `${generationProgress}%` }}
             />
           </div>
-        </div>
+        </Card>
       ) : (
-        /* Configuration Form */
-        <div className="space-y-8">
+        <div className="space-y-6">
           {generationError && (
-            <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center space-x-2">
-              <ShieldAlert className="w-4 h-4 shrink-0 text-rose-400" />
-              <span>{generationError}</span>
-            </div>
+            <StatusBanner
+              tone="error"
+              message={generationError}
+              onDismiss={() => setGenerationError(null)}
+            />
           )}
 
           {/* A. Select Material */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <Card padding="md" className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-white tracking-tight flex items-center space-x-2">
-                  <span className="w-6 h-6 rounded-md bg-indigo-600/30 text-indigo-400 font-bold text-xs flex items-center justify-center">
-                    A
-                  </span>
-                  <span>Select Study Material</span>
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Choose one or more study documents to synthesize questions from
+                <h2 className="text-base font-bold text-[#17152A]">01. Select Study Material</h2>
+                <p className="text-xs text-[#77758A]">
+                  Choose one or more indexed materials as source context
                 </p>
               </div>
-              <span className="text-xs text-slate-400 font-medium">
+              <span className="text-xs text-[#77758A] font-mono tabular-nums">
                 {selectedMaterialIds.length} selected
               </span>
             </div>
@@ -270,81 +278,68 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
               {materials.map((mat) => {
                 const isSelected = selectedMaterialIds.includes(mat.id);
                 return (
-                  <div
+                  <button
                     key={mat.id}
+                    type="button"
                     onClick={() => toggleMaterial(mat.id)}
-                    className={`p-4 rounded-xl border cursor-pointer transition-all ${
+                    className={`p-4 rounded-xl border text-left transition-colors ${
                       isSelected
-                        ? 'bg-indigo-950/50 border-indigo-500 text-white shadow-sm'
-                        : 'bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700'
+                        ? 'bg-[#F2EFFB] border-[#7655D9]'
+                        : 'bg-white border-[#E5E3F1] hover:border-[#CFCBE4]'
                     }`}
                   >
-                    <div className="flex items-start justify-between">
-                      <div className="font-semibold text-sm text-slate-200 truncate pr-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-semibold text-sm text-[#17152A] truncate">
                         {mat.title}
                       </div>
                       <input
                         type="checkbox"
                         checked={isSelected}
-                        onChange={() => {}}
-                        className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 bg-slate-900 border-slate-700 mt-0.5"
+                        readOnly
+                        className="w-4 h-4 rounded accent-[#7655D9] mt-0.5 shrink-0"
                       />
                     </div>
-                    <div className="text-xs text-slate-400 mt-1 line-clamp-1">{mat.summary}</div>
-                    <div className="mt-2 text-[11px] text-indigo-300/80 font-medium">
-                      {mat.stats.topicCount} Topics • {mat.stats.subtopicCount} Subtopics
+                    <div className="text-xs text-[#77758A] mt-1 line-clamp-1">{mat.summary}</div>
+                    <div className="mt-2 text-xs text-[#35216B] font-medium tabular-nums">
+                      {mat.stats.topicCount} Topics · {mat.stats.subtopicCount} Subtopics
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
-          </div>
+          </Card>
 
           {/* B. Select Topics */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <Card padding="md" className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-white tracking-tight flex items-center space-x-2">
-                  <span className="w-6 h-6 rounded-md bg-indigo-600/30 text-indigo-400 font-bold text-xs flex items-center justify-center">
-                    B
-                  </span>
-                  <span>Select Topics to Cover</span>
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  The examination questions will be strictly restricted to the selected topics
+                <h2 className="text-base font-bold text-[#17152A]">02. Select Topics to Cover</h2>
+                <p className="text-xs text-[#77758A]">
+                  Questions are restricted strictly to selected topics
                 </p>
               </div>
-
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
+              <div className="flex items-center gap-2">
+                <Button
+                  variant={testAllTopics ? 'primary' : 'outline'}
+                  size="sm"
                   onClick={() => {
                     setTestAllTopics(true);
                     setSelectedTopicNames(availableTopics);
                   }}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                    testAllTopics
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
                 >
-                  Test Everything ({availableTopics.length})
-                </button>
-                <button
-                  type="button"
+                  All Topics ({availableTopics.length})
+                </Button>
+                <Button
+                  variant={!testAllTopics ? 'primary' : 'outline'}
+                  size="sm"
                   onClick={() => setTestAllTopics(false)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                    !testAllTopics
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
                 >
                   Choose Specific
-                </button>
+                </Button>
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-2">
+            <div className="flex flex-wrap gap-2">
               {availableTopics.map((topicName) => {
                 const isSelected = testAllTopics || selectedTopicNames.includes(topicName);
                 return (
@@ -352,35 +347,30 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
                     key={topicName}
                     type="button"
                     onClick={() => toggleTopic(topicName)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all flex items-center space-x-1.5 ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
                       isSelected
-                        ? 'bg-indigo-600/20 border-indigo-500/60 text-indigo-200'
-                        : 'bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700'
+                        ? 'bg-[#F2EFFB] border-[#7655D9] text-[#35216B]'
+                        : 'bg-white border-[#E5E3F1] text-[#77758A] hover:text-[#17152A]'
                     }`}
                   >
                     <span>{topicName}</span>
-                    {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400" />}
+                    {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-[#7655D9]" />}
                   </button>
                 );
               })}
             </div>
-          </div>
+          </Card>
 
           {/* C. Number of Questions */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <Card padding="md" className="space-y-4">
             <div>
-              <h2 className="text-base font-bold text-white tracking-tight flex items-center space-x-2">
-                <span className="w-6 h-6 rounded-md bg-indigo-600/30 text-indigo-400 font-bold text-xs flex items-center justify-center">
-                  C
-                </span>
-                <span>Number of Questions</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Choose length for rapid diagnostics or full comprehensive mock exams
+              <h2 className="text-base font-bold text-[#17152A]">03. Number of Questions</h2>
+              <p className="text-xs text-[#77758A]">
+                Pick a preset count or enter a custom quantity (1–60)
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {[5, 10, 20, 30, 50].map((num) => (
                 <button
                   key={num}
@@ -389,237 +379,160 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
                     setQuestionCount(num);
                     setCustomQuestionCount('');
                   }}
-                  className={`px-4 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
+                  className={`px-4 py-2 rounded-lg text-sm font-semibold border transition-colors tabular-nums ${
                     questionCount === num && !customQuestionCount
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/20'
-                      : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:border-slate-700'
+                      ? 'bg-[#7655D9] text-white border-[#7655D9]'
+                      : 'bg-white text-[#17152A] border-[#DCD9EB] hover:border-[#7655D9]'
                   }`}
                 >
                   {num} Questions
                 </button>
               ))}
 
-              <div className="flex items-center space-x-2">
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  placeholder="Custom"
-                  value={customQuestionCount}
-                  onChange={(e) => setCustomQuestionCount(e.target.value)}
-                  className="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-center font-semibold"
-                />
-                <span className="text-xs text-slate-400">Qty</span>
-              </div>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                placeholder="Custom"
+                value={customQuestionCount}
+                onChange={(e) => setCustomQuestionCount(e.target.value)}
+                className={`${inputBaseClass} w-24 text-center py-2 font-mono tabular-nums`}
+              />
             </div>
-          </div>
+          </Card>
 
-          {/* D. Difficulty Level (Bloom's Taxonomy) */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+          {/* D. Cognitive Difficulty */}
+          <Card padding="md" className="space-y-4">
             <div>
-              <h2 className="text-base font-bold text-white tracking-tight flex items-center space-x-2">
-                <span className="w-6 h-6 rounded-md bg-indigo-600/30 text-indigo-400 font-bold text-xs flex items-center justify-center">
-                  D
-                </span>
-                <span>Cognitive Difficulty Level</span>
+              <h2 className="text-base font-bold text-[#17152A]">
+                04. Cognitive Difficulty Level
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Questions are architected based on educational Bloom&apos;s Taxonomy principles
+              <p className="text-xs text-[#77758A]">
+                Aligned with Bloom&apos;s Taxonomy cognitive tiers
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* EASY */}
-              <div
-                onClick={() => setDifficulty('easy')}
-                className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                  difficulty === 'easy'
-                    ? 'bg-emerald-950/40 border-emerald-500 text-white shadow-sm'
-                    : 'bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-sm text-emerald-400">EASY</span>
-                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                    Recall
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Direct definitions, simple facts, basic formulas, and single-step recognition.
-                </p>
-              </div>
-
-              {/* MEDIUM */}
-              <div
-                onClick={() => setDifficulty('medium')}
-                className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                  difficulty === 'medium'
-                    ? 'bg-indigo-950/40 border-indigo-500 text-white shadow-sm'
-                    : 'bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-sm text-indigo-400">MEDIUM</span>
-                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">
-                    Application
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Conceptual comprehension, applying mechanisms, explaining relationships and cause-and-effect.
-                </p>
-              </div>
-
-              {/* HARD */}
-              <div
-                onClick={() => setDifficulty('hard')}
-                className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                  difficulty === 'hard'
-                    ? 'bg-amber-950/40 border-amber-500 text-white shadow-sm'
-                    : 'bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-sm text-amber-400">HARD</span>
-                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
-                    Analysis
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Multi-step problem solving, analyzing edge conditions, comparing contrasting models, and diagnostic error prediction.
-                </p>
-              </div>
-
-              {/* EXPERT */}
-              <div
-                onClick={() => setDifficulty('expert')}
-                className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                  difficulty === 'expert'
-                    ? 'bg-rose-950/40 border-rose-500 text-white shadow-sm'
-                    : 'bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-sm text-rose-400">EXPERT</span>
-                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
-                    Synthesis
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Deep theoretical synthesis across multiple chapters, subtle edge cases, complex scenario evaluation.
-                </p>
-              </div>
+              {[
+                {
+                  id: 'easy' as const,
+                  title: 'Easy',
+                  tier: 'Recall',
+                  desc: 'Direct definitions, facts, formulas, and single-step recognition.',
+                },
+                {
+                  id: 'medium' as const,
+                  title: 'Medium',
+                  tier: 'Application',
+                  desc: 'Conceptual comprehension, mechanisms, and cause-and-effect.',
+                },
+                {
+                  id: 'hard' as const,
+                  title: 'Hard',
+                  tier: 'Analysis',
+                  desc: 'Multi-step problem solving, edge conditions, and model comparison.',
+                },
+                {
+                  id: 'expert' as const,
+                  title: 'Expert',
+                  tier: 'Synthesis',
+                  desc: 'Deep cross-topic synthesis and complex scenario evaluation.',
+                },
+              ].map((item) => {
+                const active = difficulty === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setDifficulty(item.id)}
+                    className={`p-4 rounded-xl border text-left transition-colors ${
+                      active
+                        ? 'bg-[#F2EFFB] border-[#7655D9]'
+                        : 'bg-white border-[#E5E3F1] hover:border-[#CFCBE4]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-bold text-sm text-[#35216B]">{item.title}</span>
+                      <span className="text-xs font-medium text-[#7655D9]">{item.tier}</span>
+                    </div>
+                    <p className="text-xs text-[#77758A] leading-relaxed">{item.desc}</p>
+                  </button>
+                );
+              })}
             </div>
-          </div>
+          </Card>
 
-          {/* E. Question Types */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+          {/* E. Question Formats */}
+          <Card padding="md" className="space-y-4">
             <div>
-              <h2 className="text-base font-bold text-white tracking-tight flex items-center space-x-2">
-                <span className="w-6 h-6 rounded-md bg-indigo-600/30 text-indigo-400 font-bold text-xs flex items-center justify-center">
-                  E
-                </span>
-                <span>Question Types</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Select one or more question modalities
-              </p>
+              <h2 className="text-base font-bold text-[#17152A]">05. Question Formats</h2>
+              <p className="text-xs text-[#77758A]">Select one or more modalities</p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <button
-                type="button"
-                onClick={() => toggleQuestionType('multiple_choice')}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  selectedQuestionTypes.includes('multiple_choice')
-                    ? 'bg-indigo-950/40 border-indigo-500 text-white'
-                    : 'bg-slate-950/40 border-slate-800 text-slate-400'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-xs text-indigo-300">Multiple Choice</span>
-                  <input
-                    type="checkbox"
-                    checked={selectedQuestionTypes.includes('multiple_choice')}
-                    onChange={() => {}}
-                    className="w-3.5 h-3.5 rounded text-indigo-600 bg-slate-900 border-slate-700"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  4 plausible options with realistic distractors
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleQuestionType('true_false')}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  selectedQuestionTypes.includes('true_false')
-                    ? 'bg-indigo-950/40 border-indigo-500 text-white'
-                    : 'bg-slate-950/40 border-slate-800 text-slate-400'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-xs text-indigo-300">True or False</span>
-                  <input
-                    type="checkbox"
-                    checked={selectedQuestionTypes.includes('true_false')}
-                    onChange={() => {}}
-                    className="w-3.5 h-3.5 rounded text-indigo-600 bg-slate-900 border-slate-700"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Binary conceptual verification statements
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleQuestionType('short_answer')}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  selectedQuestionTypes.includes('short_answer')
-                    ? 'bg-indigo-950/40 border-indigo-500 text-white'
-                    : 'bg-slate-950/40 border-slate-800 text-slate-400'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-xs text-indigo-300">Short Answer</span>
-                  <input
-                    type="checkbox"
-                    checked={selectedQuestionTypes.includes('short_answer')}
-                    onChange={() => {}}
-                    className="w-3.5 h-3.5 rounded text-indigo-600 bg-slate-900 border-slate-700"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Semantic AI evaluation based on meaning
-                </p>
-              </button>
+              {[
+                {
+                  type: 'multiple_choice' as const,
+                  title: 'Multiple Choice',
+                  desc: '4 options with plausible distractors',
+                },
+                {
+                  type: 'true_false' as const,
+                  title: 'True or False',
+                  desc: 'Binary conceptual verification',
+                },
+                {
+                  type: 'short_answer' as const,
+                  title: 'Short Answer',
+                  desc: 'Semantic evaluation by meaning',
+                },
+              ].map((qt) => {
+                const active = selectedQuestionTypes.includes(qt.type);
+                return (
+                  <button
+                    key={qt.type}
+                    type="button"
+                    onClick={() => toggleQuestionType(qt.type)}
+                    className={`p-3.5 rounded-xl border text-left transition-colors ${
+                      active
+                        ? 'bg-[#F2EFFB] border-[#7655D9]'
+                        : 'bg-white border-[#E5E3F1] hover:border-[#CFCBE4]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-semibold text-sm text-[#17152A]">{qt.title}</span>
+                      <input
+                        type="checkbox"
+                        checked={active}
+                        readOnly
+                        className="w-4 h-4 rounded accent-[#7655D9]"
+                      />
+                    </div>
+                    <p className="text-xs text-[#77758A]">{qt.desc}</p>
+                  </button>
+                );
+              })}
             </div>
-          </div>
+          </Card>
 
-          {/* F. Exam Timer */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+          {/* F. Timer */}
+          <Card padding="md" className="space-y-4">
             <div>
-              <h2 className="text-base font-bold text-white tracking-tight flex items-center space-x-2">
-                <span className="w-6 h-6 rounded-md bg-indigo-600/30 text-indigo-400 font-bold text-xs flex items-center justify-center">
-                  F
-                </span>
-                <span>Examination Timer</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Includes 5-minute and 1-minute countdown warnings with auto-submission on 00:00
+              <h2 className="text-base font-bold text-[#17152A]">06. Examination Timer</h2>
+              <p className="text-xs text-[#77758A]">
+                Includes 5-minute and 1-minute countdown warnings with auto-submission
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {[
                 { label: 'No Timer', min: 0 },
-                { label: '5 Mins', min: 5 },
-                { label: '10 Mins', min: 10 },
-                { label: '15 Mins', min: 15 },
-                { label: '30 Mins', min: 30 },
-                { label: '45 Mins', min: 45 },
-                { label: '1 Hour', min: 60 },
+                { label: '5m', min: 5 },
+                { label: '10m', min: 10 },
+                { label: '15m', min: 15 },
+                { label: '30m', min: 30 },
+                { label: '45m', min: 45 },
+                { label: '60m', min: 60 },
               ].map((t) => (
                 <button
                   key={t.min}
@@ -628,50 +541,38 @@ export const CreateExamView: React.FC<CreateExamViewProps> = ({
                     setTimeLimitMinutes(t.min);
                     setCustomTimeLimit('');
                   }}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors tabular-nums ${
                     timeLimitMinutes === t.min && !customTimeLimit
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/20'
-                      : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:border-slate-700'
+                      ? 'bg-[#7655D9] text-white border-[#7655D9]'
+                      : 'bg-white text-[#17152A] border-[#DCD9EB] hover:border-[#7655D9]'
                   }`}
                 >
                   {t.label}
                 </button>
               ))}
 
-              <div className="flex items-center space-x-2">
-                <input
-                  type="number"
-                  min="1"
-                  max="180"
-                  placeholder="Custom"
-                  value={customTimeLimit}
-                  onChange={(e) => setCustomTimeLimit(e.target.value)}
-                  className="w-20 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-center font-semibold"
-                />
-                <span className="text-xs text-slate-400">Min</span>
-              </div>
+              <input
+                type="number"
+                min="1"
+                max="180"
+                placeholder="Min"
+                value={customTimeLimit}
+                onChange={(e) => setCustomTimeLimit(e.target.value)}
+                className={`${inputBaseClass} w-20 text-center py-2 text-xs font-mono tabular-nums`}
+              />
             </div>
-          </div>
+          </Card>
 
-          {/* Launch CTA */}
-          <div className="pt-4 border-t border-slate-800 flex items-center justify-end space-x-4">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            >
+          {/* Launch Row */}
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button variant="ghost" onClick={onCancel}>
               Cancel
-            </button>
-            <button
-              id="generate-exam-btn"
-              type="button"
-              onClick={handleGenerateExam}
-              className="px-8 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-xl shadow-indigo-600/30 flex items-center space-x-2 transition-all hover:scale-[1.02]"
-            >
+            </Button>
+            <Button id="generate-exam-btn" variant="primary" size="lg" onClick={handleGenerateExam}>
               <Sparkles className="w-4 h-4" />
-              <span>Generate & Begin Exam</span>
+              <span>Generate &amp; Begin Exam</span>
               <ArrowRight className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
         </div>
       )}

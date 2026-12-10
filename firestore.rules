@@ -1,0 +1,444 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameKey(handle) {
+      return handle is string && handle.size() >= 3 && handle.size() <= 30 && handle.matches('^[a-z0-9_.-]{3,30}$');
+    }
+
+    function isStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // UserProfile Validation Blueprint
+    function isValidLearnerCategory(cat) {
+      return cat in ['secondary_school_student', 'university_student', 'independent_learner'];
+    }
+
+    function isValidUserProfileFields(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'firstName',
+          'lastName',
+          'username',
+          'usernameLower',
+          'email',
+          'learnerCategory',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'firstName',
+          'lastName',
+          'username',
+          'usernameLower',
+          'email',
+          'phoneNumber',
+          'profileImageUrl',
+          'learnerCategory',
+          'institution',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.firstName is string
+        && data.firstName.size() >= 1
+        && data.firstName.size() <= 60
+        && data.lastName is string
+        && data.lastName.size() >= 1
+        && data.lastName.size() <= 60
+        && data.username is string
+        && data.username.size() >= 3
+        && data.username.size() <= 30
+        && data.username.matches('^[a-zA-Z0-9_.-]{3,30}$')
+        && data.usernameLower is string
+        && data.usernameLower.size() >= 3
+        && data.usernameLower.size() <= 30
+        && data.usernameLower.matches('^[a-z0-9_.-]{3,30}$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.email == request.auth.token.email
+        && isValidLearnerCategory(data.learnerCategory)
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24 && data.phoneNumber.matches('^(\\+?[0-9()\\-\\s]{7,24})?$')))
+        && (!('profileImageUrl' in data) || (data.profileImageUrl is string && data.profileImageUrl.size() <= 512 && data.profileImageUrl.matches('^(https://.*)?$')))
+        && (!('institution' in data) || (data.institution is string && data.institution.size() <= 120));
+    }
+
+    function isValidUserProfileCreate(data, userId) {
+      return isValidUserProfileFields(data, userId)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserProfileUpdate(data, oldData, userId) {
+      return isValidUserProfileFields(data, userId)
+        && data.uid == oldData.uid
+        && data.createdAt == oldData.createdAt
+        && data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'firstName',
+          'lastName',
+          'username',
+          'usernameLower',
+          'phoneNumber',
+          'profileImageUrl',
+          'learnerCategory',
+          'institution',
+          'updatedAt'
+        ]);
+    }
+
+    // Username Reservation Validation
+    function isValidUsernameReservation(data) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'createdAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    // Study Material Validation
+    function isValidMaterialFields(data, userId, materialId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'title',
+          'fileName',
+          'fileType',
+          'fileSize',
+          'uploadDate',
+          'summary',
+          'qualityStatus',
+          'stats',
+          'topics',
+          'learningObjectives',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'title',
+          'fileName',
+          'fileType',
+          'fileSize',
+          'uploadDate',
+          'summary',
+          'qualityStatus',
+          'stats',
+          'topics',
+          'learningObjectives',
+          'rawExtractedText',
+          'contentChunks',
+          'facts',
+          'examples',
+          'processes',
+          'definitions',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == materialId
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 255
+        && data.fileType in ['pdf', 'image', 'text', 'scanned_note']
+        && data.fileSize is number
+        && data.fileSize >= 0
+        && data.uploadDate is string
+        && data.uploadDate.size() <= 64
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 10000
+        && data.qualityStatus is map
+        && data.stats is map
+        && isMapList(data.topics, 100)
+        && isStringList(data.learningObjectives, 100)
+        && (!('rawExtractedText' in data) || (data.rawExtractedText is string && data.rawExtractedText.size() <= 200000))
+        && (!('contentChunks' in data) || isMapList(data.contentChunks, 200))
+        && (!('facts' in data) || isMapList(data.facts, 300))
+        && (!('examples' in data) || isMapList(data.examples, 200))
+        && (!('processes' in data) || isMapList(data.processes, 200))
+        && (!('definitions' in data) || isMapList(data.definitions, 300));
+    }
+
+    // Exam Validation
+    function isValidExamFields(data, userId, examId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'title',
+          'materialIds',
+          'materialTitles',
+          'selectedTopics',
+          'questionCount',
+          'difficulty',
+          'questionTypes',
+          'timeLimitMinutes',
+          'createdAt',
+          'questions',
+          'serverCreatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'title',
+          'materialIds',
+          'materialTitles',
+          'selectedTopics',
+          'questionCount',
+          'difficulty',
+          'questionTypes',
+          'timeLimitMinutes',
+          'createdAt',
+          'questions',
+          'isWeakTopicPractice',
+          'sourceGroundingStatus',
+          'serverCreatedAt'
+        ])
+        && data.id is string
+        && data.id == examId
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 240
+        && isStringList(data.materialIds, 50)
+        && isStringList(data.materialTitles, 50)
+        && isStringList(data.selectedTopics, 100)
+        && data.questionCount is number
+        && data.questionCount >= 1
+        && data.questionCount <= 100
+        && data.difficulty in ['easy', 'medium', 'hard', 'expert']
+        && isStringList(data.questionTypes, 10)
+        && data.questionTypes.size() >= 1
+        && data.timeLimitMinutes is number
+        && data.timeLimitMinutes >= 0
+        && data.timeLimitMinutes <= 300
+        && data.createdAt is string
+        && data.createdAt.size() <= 64
+        && isMapList(data.questions, 100)
+        && data.questions.size() >= 1
+        && (!('isWeakTopicPractice' in data) || data.isWeakTopicPractice is bool)
+        && (!('sourceGroundingStatus' in data) || data.sourceGroundingStatus is map)
+        && data.serverCreatedAt == request.time;
+    }
+
+    // Exam Attempt Validation
+    function isValidAttemptFields(data, userId, attemptId) {
+      return data.keys().hasAll([
+          'id',
+          'examId',
+          'userId',
+          'examTitle',
+          'materialTitles',
+          'difficulty',
+          'startedAt',
+          'submittedAt',
+          'timeTakenSeconds',
+          'totalQuestions',
+          'correctAnswers',
+          'scorePercentage',
+          'performanceTier',
+          'performanceRemarkTitle',
+          'performanceRemarkBody',
+          'topicBreakdown',
+          'strongTopics',
+          'weakTopics',
+          'aiInsight',
+          'recommendedNextStep',
+          'reviews',
+          'serverCreatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'examId',
+          'userId',
+          'examTitle',
+          'materialTitles',
+          'difficulty',
+          'startedAt',
+          'submittedAt',
+          'timeTakenSeconds',
+          'totalQuestions',
+          'correctAnswers',
+          'scorePercentage',
+          'performanceTier',
+          'performanceRemarkTitle',
+          'performanceRemarkBody',
+          'topicBreakdown',
+          'strongTopics',
+          'weakTopics',
+          'aiInsight',
+          'recommendedNextStep',
+          'reviews',
+          'isWeakTopicPractice',
+          'serverCreatedAt'
+        ])
+        && data.id is string
+        && data.id == attemptId
+        && data.examId is string
+        && data.examId.size() >= 1
+        && data.examId.size() <= 128
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.examTitle is string
+        && data.examTitle.size() >= 1
+        && data.examTitle.size() <= 240
+        && isStringList(data.materialTitles, 50)
+        && data.difficulty in ['easy', 'medium', 'hard', 'expert']
+        && data.startedAt is string
+        && data.startedAt.size() <= 64
+        && data.submittedAt is string
+        && data.submittedAt.size() <= 64
+        && data.timeTakenSeconds is number
+        && data.timeTakenSeconds >= 0
+        && data.totalQuestions is number
+        && data.totalQuestions >= 1
+        && data.correctAnswers is number
+        && data.correctAnswers >= 0
+        && data.scorePercentage is number
+        && data.scorePercentage >= 0
+        && data.scorePercentage <= 100
+        && data.performanceTier in ['outstanding', 'excellent', 'good', 'improving', 'needs_practice']
+        && data.performanceRemarkTitle is string
+        && data.performanceRemarkTitle.size() <= 160
+        && data.performanceRemarkBody is string
+        && data.performanceRemarkBody.size() <= 2000
+        && isMapList(data.topicBreakdown, 100)
+        && isStringList(data.strongTopics, 100)
+        && isStringList(data.weakTopics, 100)
+        && data.aiInsight is string
+        && data.aiInsight.size() <= 4000
+        && data.recommendedNextStep is string
+        && data.recommendedNextStep.size() <= 2000
+        && isMapList(data.reviews, 100)
+        && (!('isWeakTopicPractice' in data) || data.isWeakTopicPractice is bool)
+        && data.serverCreatedAt == request.time;
+    }
+
+    // Username Registry (No PII)
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn() && isValidUsernameKey(usernameLower);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidUsernameKey(usernameLower)
+        && isValidUsernameReservation(incoming())
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if false;
+      allow delete: if isVerified()
+        && isValidUsernameKey(usernameLower)
+        && existing().uid == request.auth.uid;
+    }
+
+    // User Profiles & User-Scoped Collections
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfileCreate(incoming(), userId);
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfileUpdate(incoming(), existing(), userId);
+      allow delete: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId);
+
+      match /materials/{materialId} {
+        allow get: if isOwner(userId) && isValidId(materialId);
+        allow list: if isOwner(userId);
+        allow create: if isVerified()
+          && isOwner(userId)
+          && isValidId(materialId)
+          && isValidMaterialFields(incoming(), userId, materialId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified()
+          && isOwner(userId)
+          && isValidId(materialId)
+          && isValidMaterialFields(incoming(), userId, materialId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title',
+            'summary',
+            'topics',
+            'learningObjectives',
+            'stats',
+            'updatedAt'
+          ]);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(materialId);
+      }
+
+      match /exams/{examId} {
+        allow get: if isOwner(userId) && isValidId(examId);
+        allow list: if isOwner(userId);
+        allow create: if isVerified()
+          && isOwner(userId)
+          && isValidId(examId)
+          && isValidExamFields(incoming(), userId, examId);
+        allow update: if false;
+        allow delete: if isVerified() && isOwner(userId) && isValidId(examId);
+      }
+
+      match /attempts/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(attemptId);
+        allow list: if isOwner(userId);
+        allow create: if isVerified()
+          && isOwner(userId)
+          && isValidId(attemptId)
+          && isValidAttemptFields(incoming(), userId, attemptId);
+        allow update: if false;
+        allow delete: if isVerified() && isOwner(userId) && isValidId(attemptId);
+      }
+    }
+  }
+}

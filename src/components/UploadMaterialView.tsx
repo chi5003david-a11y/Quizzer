@@ -2,20 +2,16 @@ import React, { useState, useRef } from 'react';
 import {
   Upload,
   FileText,
-  Image as ImageIcon,
   CheckCircle2,
-  AlertCircle,
   Sparkles,
   ArrowRight,
-  RefreshCw,
-  Layers,
   FileUp,
-  BrainCircuit,
-  HelpCircle,
   FileCheck,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { authorizedFetch } from '../lib/apiClient';
 import { StudyMaterial } from '../types';
+import { Button, Card, StatusBanner, inputBaseClass } from './ui/DesignPrimitives';
 
 interface UploadMaterialViewProps {
   onMaterialCreated: (materialId: string) => void;
@@ -23,19 +19,19 @@ interface UploadMaterialViewProps {
 }
 
 const ANALYSIS_STEPS = [
-  { label: 'Uploading study material...', detail: 'Securely receiving and encoding file payload' },
-  { label: 'Reading document & extracting text...', detail: 'Parsing typography, diagrams, annotations, and OCR' },
-  { label: 'Understanding concepts & formulas...', detail: 'Evaluating semantic relationships, definitions, and rules' },
-  { label: 'Identifying main topics & subtopics...', detail: 'Constructing pedagogical taxonomy and hierarchy' },
-  { label: 'Building knowledge structure...', detail: 'Extracting Bloom’s taxonomy learning objectives and review bounds' },
-  { label: 'Analysis complete.', detail: 'Knowledge graph assembled and ready for examination' },
+  { label: 'Uploading study material', detail: 'Securely receiving and encoding payload' },
+  { label: 'Extracting document text', detail: 'Parsing typography, diagrams, and annotations' },
+  { label: 'Understanding concepts & formulas', detail: 'Evaluating semantic relationships and definitions' },
+  { label: 'Identifying topics & subtopics', detail: 'Constructing structured taxonomy' },
+  { label: 'Building knowledge chunks', detail: 'Indexing verified facts for strict question grounding' },
+  { label: 'Analysis complete', detail: 'Knowledge base ready for exam generation' },
 ];
 
 export const UploadMaterialView: React.FC<UploadMaterialViewProps> = ({
   onMaterialCreated,
   onCancel,
 }) => {
-  const { addMaterial } = useApp();
+  const { addMaterial, firebaseUser } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [activeMode, setActiveMode] = useState<'upload' | 'text'>('upload');
@@ -45,12 +41,10 @@ export const UploadMaterialView: React.FC<UploadMaterialViewProps> = ({
   const [typedTitle, setTypedTitle] = useState('');
   const [typedNotes, setTypedNotes] = useState('');
 
-  // AI Progress State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
-  // Drag & drop handlers
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -80,7 +74,6 @@ export const UploadMaterialView: React.FC<UploadMaterialViewProps> = ({
     setSelectedFile(file);
     setAnalysisError(null);
     if (!typedTitle) {
-      // Auto-populate clean title
       setTypedTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' '));
     }
 
@@ -91,7 +84,6 @@ export const UploadMaterialView: React.FC<UploadMaterialViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Quick Preset Sample Loader
   const loadPresetSample = (sampleType: 'physics' | 'neuro' | 'zoravian') => {
     if (sampleType === 'zoravian') {
       setTypedTitle('The Zoravian Learning Method (1987 Theoretical Framework)');
@@ -152,7 +144,6 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
     }
   };
 
-  // Run AI Analysis
   const handleStartAnalysis = async () => {
     if (activeMode === 'upload' && !selectedFile) {
       setAnalysisError('Please choose or drop a study document or image to analyze.');
@@ -167,21 +158,21 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
     setCurrentStepIndex(0);
     setAnalysisError(null);
 
-    // Step simulation interval for visual transparency
     const stepInterval = setInterval(() => {
-      setCurrentStepIndex((prev) => {
-        if (prev < ANALYSIS_STEPS.length - 2) {
-          return prev + 1;
-        }
-        return prev;
-      });
+      setCurrentStepIndex((prev) => (prev < ANALYSIS_STEPS.length - 2 ? prev + 1 : prev));
     }, 900);
 
     try {
       const payload: any = {
         titleHint: typedTitle || (selectedFile ? selectedFile.name.replace(/\.[^/.]+$/, '') : 'Study Material'),
         fileName: selectedFile ? selectedFile.name : `${typedTitle || 'Study_Notes'}.txt`,
-        fileType: selectedFile ? (selectedFile.type.includes('pdf') ? 'pdf' : selectedFile.type.includes('image') ? 'image' : 'text') : 'text',
+        fileType: selectedFile
+          ? selectedFile.type.includes('pdf')
+            ? 'pdf'
+            : selectedFile.type.includes('image')
+            ? 'image'
+            : 'text'
+          : 'text',
       };
 
       if (activeMode === 'text') {
@@ -191,9 +182,8 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
         payload.mimeType = selectedFile?.type || 'application/pdf';
       }
 
-      const res = await fetch('/api/materials/analyze', {
+      const res = await authorizedFetch('/api/materials/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 
@@ -201,14 +191,13 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
       setCurrentStepIndex(ANALYSIS_STEPS.length - 1);
 
       const data = await res.json();
-
-      if (!data.success) {
+      if (!res.ok || !data.success) {
         throw new Error(data.error || data.details || 'Analysis failed');
       }
 
       const newMaterial: StudyMaterial = {
         id: `mat_${Date.now()}`,
-        userId: 'usr_joshua_1',
+        userId: firebaseUser?.uid || 'guest',
         title: data.title || typedTitle || 'Analyzed Study Material',
         fileName: payload.fileName,
         fileType: payload.fileType,
@@ -234,213 +223,169 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
         fileBase64Preview: fileBase64 || undefined,
       };
 
-      addMaterial(newMaterial);
+      await addMaterial(newMaterial);
 
-      // Brief delay so user sees "Analysis complete"
       setTimeout(() => {
         setIsAnalyzing(false);
         onMaterialCreated(newMaterial.id);
-      }, 700);
+      }, 600);
     } catch (err: any) {
       clearInterval(stepInterval);
       console.error('Error during AI analysis:', err);
       setIsAnalyzing(false);
-      setAnalysisError(err.message || 'An error occurred during AI analysis. Please try again.');
+      setAnalysisError(err.message || 'An error occurred during analysis. Please try again.');
     }
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-fade-in pb-12">
+    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-semibold mb-2">
-            <BrainCircuit className="w-3.5 h-3.5" />
-            <span>AI Knowledge Ingestion</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-serif">
+          <h1 className="text-2xl font-bold tracking-tight text-[#17152A]">
             Upload Study Material
           </h1>
-          <p className="text-sm text-slate-400 mt-1 max-w-xl">
-            Upload PDFs, lecture slides, scanned handwritten notebooks, or typed notes. Our AI analyzes and indexes the core concepts before generating custom exams.
+          <p className="text-sm text-[#77758A] mt-1 max-w-xl">
+            Upload PDFs, lecture slides, scanned notes, or paste text. EXAMORA AI indexes core concepts before generating grounded exams.
           </p>
         </div>
-        <button
-          onClick={onCancel}
-          className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-        >
+        <Button variant="ghost" size="sm" onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
 
-      {/* Progress Experience Overlay / Card when Analyzing */}
       {isAnalyzing ? (
-        <div className="rounded-2xl bg-slate-900 border border-indigo-500/40 p-8 sm:p-12 text-center space-y-8 shadow-2xl shadow-indigo-950/50 relative overflow-hidden">
-          <div className="absolute -right-20 -top-20 w-80 h-80 bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
-
-          {/* Animated Spinner Icon */}
-          <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
-            <div className="absolute inset-0 rounded-full border-4 border-indigo-500/20 border-t-indigo-500 animate-spin" />
-            <Sparkles className="w-8 h-8 text-indigo-400 animate-pulse" />
-          </div>
-
-          <div>
-            <h2 className="text-2xl font-bold text-white font-serif tracking-tight">
-              Examora AI is Analyzing Your Material
+        <Card padding="lg" className="text-center space-y-6">
+          <div className="w-14 h-14 rounded-full border-4 border-[#EFEFFB] border-t-[#7655D9] animate-spin mx-auto" />
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-[#17152A]">
+              Indexing Your Study Material
             </h2>
-            <p className="text-sm text-slate-400 mt-1 max-w-md mx-auto">
-              Extracting topics, key definitions, formulas, and cognitive hierarchy to ensure questions test your material accurately.
+            <p className="text-sm text-[#77758A] max-w-md mx-auto">
+              Extracting topics, definitions, and verified facts to ensure every question stays grounded in your notes.
             </p>
           </div>
 
-          {/* Transparent Multi-Stage Step Tracker */}
-          <div className="max-w-md mx-auto space-y-3 text-left">
+          <div className="max-w-md mx-auto space-y-2.5 text-left">
             {ANALYSIS_STEPS.map((step, idx) => {
               const isCompleted = idx < currentStepIndex;
               const isCurrent = idx === currentStepIndex;
-              const isPending = idx > currentStepIndex;
 
               return (
                 <div
                   key={idx}
-                  className={`flex items-start space-x-3 p-3 rounded-xl border transition-all ${
+                  className={`flex items-start gap-3 p-3 rounded-xl border ${
                     isCurrent
-                      ? 'bg-indigo-950/60 border-indigo-500/50 shadow-sm'
+                      ? 'bg-[#F2EFFB] border-[#7655D9]'
                       : isCompleted
-                      ? 'bg-slate-950/40 border-slate-800/80 text-slate-400'
-                      : 'bg-transparent border-transparent opacity-40'
+                      ? 'bg-[#F7F7FC] border-[#E5E3F1]'
+                      : 'bg-white border-transparent opacity-45'
                   }`}
                 >
                   <div className="mt-0.5 shrink-0">
                     {isCompleted ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                      <CheckCircle2 className="w-4 h-4 text-[#059669]" />
                     ) : isCurrent ? (
-                      <div className="w-5 h-5 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin" />
+                      <div className="w-4 h-4 rounded-full border-2 border-[#7655D9] border-t-transparent animate-spin" />
                     ) : (
-                      <div className="w-5 h-5 rounded-full border border-slate-700 bg-slate-800 flex items-center justify-center text-[10px] text-slate-500">
-                        {idx + 1}
-                      </div>
+                      <span className="text-xs font-mono text-[#77758A]">{idx + 1}.</span>
                     )}
                   </div>
                   <div>
-                    <div
-                      className={`text-sm font-semibold ${
-                        isCurrent ? 'text-indigo-300' : isCompleted ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {step.label}
-                    </div>
-                    <div className="text-xs text-slate-500">{step.detail}</div>
+                    <div className="text-sm font-semibold text-[#17152A]">{step.label}</div>
+                    <div className="text-xs text-[#77758A]">{step.detail}</div>
                   </div>
                 </div>
               );
             })}
           </div>
-        </div>
+        </Card>
       ) : (
-        /* Main Ingestion Form */
-        <div className="space-y-6">
-          {/* Mode Switcher Tabs */}
-          <div className="flex border-b border-slate-800 text-sm font-medium">
+        <Card padding="lg" className="space-y-6">
+          {/* Mode Switcher */}
+          <div className="flex border-b border-[#E5E3F1] text-sm font-medium gap-4">
             <button
               id="upload-tab-file"
+              type="button"
               onClick={() => setActiveMode('upload')}
-              className={`pb-3 px-4 flex items-center space-x-2 border-b-2 transition-all ${
+              className={`pb-3 px-1 inline-flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
                 activeMode === 'upload'
-                  ? 'border-indigo-500 text-indigo-400 font-semibold'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
+                  ? 'border-[#7655D9] text-[#35216B] font-semibold'
+                  : 'border-transparent text-[#77758A] hover:text-[#17152A]'
               }`}
             >
               <FileUp className="w-4 h-4" />
-              <span>Upload Document / Image (PDF, JPG, PNG)</span>
+              <span>Upload File (PDF, JPG, PNG)</span>
             </button>
             <button
               id="upload-tab-text"
+              type="button"
               onClick={() => setActiveMode('text')}
-              className={`pb-3 px-4 flex items-center space-x-2 border-b-2 transition-all ${
+              className={`pb-3 px-1 inline-flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap ${
                 activeMode === 'text'
-                  ? 'border-indigo-500 text-indigo-400 font-semibold'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
+                  ? 'border-[#7655D9] text-[#35216B] font-semibold'
+                  : 'border-transparent text-[#77758A] hover:text-[#17152A]'
               }`}
             >
               <FileText className="w-4 h-4" />
-              <span>Paste / Type Notes</span>
+              <span>Paste or Type Notes</span>
             </button>
           </div>
 
-          {/* Quick Preset Fillers */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-slate-300 flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
-              <span>
-                Want to test immediately? Load sample lecture materials in one click:
-              </span>
-            </div>
+          {/* Preset Sample Loader */}
+          <div className="bg-[#F7F7FC] border border-[#E5E3F1] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span className="text-xs text-[#77758A]">
+              Load a sample study guide to test material indexing:
+            </span>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => loadPresetSample('zoravian')}
-                className="px-2.5 py-1.5 rounded-lg bg-indigo-950/60 hover:bg-indigo-900 text-indigo-300 hover:text-white text-xs font-semibold border border-indigo-500/40 transition-all flex items-center space-x-1"
-              >
-                <span>⭐ Zoravian Method (1987 Verification)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => loadPresetSample('physics')}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-900/50 text-slate-300 hover:text-indigo-200 text-xs font-medium border border-slate-700 transition-all"
-              >
+              <Button variant="outline" size="sm" onClick={() => loadPresetSample('zoravian')}>
+                Zoravian Method (1987)
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => loadPresetSample('physics')}>
                 Quantum Physics
-              </button>
-              <button
-                type="button"
-                onClick={() => loadPresetSample('neuro')}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-900/50 text-slate-300 hover:text-indigo-200 text-xs font-medium border border-slate-700 transition-all"
-              >
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => loadPresetSample('neuro')}>
                 Neurobiology
-              </button>
+              </Button>
             </div>
           </div>
 
-          {/* Error Banner */}
           {analysisError && (
-            <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start space-x-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-              <div>
-                <p className="font-semibold text-rose-200">Analysis Notice</p>
-                <p className="mt-0.5">{analysisError}</p>
-              </div>
-            </div>
+            <StatusBanner
+              tone="error"
+              title="Analysis Notice"
+              message={analysisError}
+              onDismiss={() => setAnalysisError(null)}
+            />
           )}
 
-          {/* File Upload Mode */}
           {activeMode === 'upload' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Material Title (Optional - AI will suggest if left blank)
+                <label className="block text-xs font-semibold text-[#17152A] mb-1.5">
+                  Material Title (optional)
                 </label>
                 <input
                   type="text"
                   value={typedTitle}
                   onChange={(e) => setTypedTitle(e.target.value)}
-                  placeholder="e.g., Organic Chemistry Midterm Lecture 3"
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                  placeholder="e.g., Organic Chemistry Lecture 3"
+                  className={inputBaseClass}
                 />
               </div>
 
-              {/* Drag & Drop Area */}
               <div
                 onDragEnter={handleDrag}
                 onDragLeave={handleDrag}
                 onDragOver={handleDrag}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-8 sm:p-12 text-center cursor-pointer transition-all ${
+                className={`border-2 border-dashed rounded-xl p-8 sm:p-10 text-center cursor-pointer transition-colors ${
                   dragActive
-                    ? 'border-indigo-500 bg-indigo-950/30 scale-[1.01]'
+                    ? 'border-[#7655D9] bg-[#F2EFFB]'
                     : selectedFile
-                    ? 'border-emerald-500/60 bg-emerald-950/10'
-                    : 'border-slate-700 hover:border-indigo-500/70 bg-slate-900/40 hover:bg-slate-900/80'
+                    ? 'border-[#059669] bg-[#ECFDF5]'
+                    : 'border-[#DCD9EB] hover:border-[#7655D9] bg-[#F7F7FC]'
                 }`}
               >
                 <input
@@ -452,14 +397,14 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
                 />
 
                 {selectedFile ? (
-                  <div className="space-y-3">
-                    <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/10">
-                      <FileCheck className="w-7 h-7" />
+                  <div className="space-y-2.5">
+                    <div className="w-12 h-12 rounded-xl bg-white text-[#059669] border border-[#A7F3D0] flex items-center justify-center mx-auto">
+                      <FileCheck className="w-6 h-6" />
                     </div>
                     <div>
-                      <div className="font-semibold text-base text-white">{selectedFile.name}</div>
-                      <div className="text-xs text-slate-400 mt-1">
-                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB • Ready for AI Topic Extraction
+                      <div className="font-semibold text-sm text-[#17152A]">{selectedFile.name}</div>
+                      <div className="text-xs text-[#77758A] mt-0.5 tabular-nums">
+                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB · Ready for indexing
                       </div>
                     </div>
                     <button
@@ -469,40 +414,37 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
                         setSelectedFile(null);
                         setFileBase64(null);
                       }}
-                      className="text-xs text-slate-400 hover:text-rose-400 font-medium underline"
+                      className="text-xs text-[#7655D9] font-semibold hover:underline"
                     >
                       Choose a different file
                     </button>
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    <div className="w-14 h-14 rounded-2xl bg-indigo-600/20 text-indigo-400 flex items-center justify-center mx-auto">
-                      <Upload className="w-7 h-7" />
+                  <div className="space-y-2.5">
+                    <div className="w-12 h-12 rounded-xl bg-white text-[#7655D9] border border-[#E5E3F1] flex items-center justify-center mx-auto">
+                      <Upload className="w-6 h-6" />
                     </div>
                     <div>
-                      <p className="text-base font-semibold text-white">
+                      <p className="text-sm font-semibold text-[#17152A]">
                         Drag and drop your study material here
                       </p>
-                      <p className="text-xs text-slate-400 mt-1">
-                        Supports PDF documents, images of handwritten notes (JPG/PNG), scanned notebooks, or text files (Max 25MB)
+                      <p className="text-xs text-[#77758A] mt-1">
+                        Supports PDF, JPG/PNG scanned notes, or TXT/MD files (up to 25MB)
                       </p>
                     </div>
-                    <div className="pt-2">
-                      <span className="inline-block px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-indigo-300 border border-slate-700 shadow-sm transition-all">
-                        Browse Files
-                      </span>
-                    </div>
+                    <span className="inline-block px-4 py-2 rounded-lg bg-white border border-[#DCD9EB] text-xs font-semibold text-[#35216B]">
+                      Browse Files
+                    </span>
                   </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* Text Input Mode */}
           {activeMode === 'text' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-[#17152A] mb-1.5">
                   Material Title
                 </label>
                 <input
@@ -510,52 +452,46 @@ Topic 3: Chemical Synapse & Neurotransmitter Dynamics
                   value={typedTitle}
                   onChange={(e) => setTypedTitle(e.target.value)}
                   placeholder="e.g., Cellular Respiration & Molecular Genetics"
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                  className={inputBaseClass}
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Paste Lecture Notes, Excerpts, or Study Guide
+                  <label className="block text-xs font-semibold text-[#17152A]">
+                    Paste Lecture Notes or Study Guide
                   </label>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    {typedNotes.length} characters
+                  <span className="text-xs text-[#77758A] font-mono tabular-nums">
+                    {typedNotes.length} chars
                   </span>
                 </div>
                 <textarea
                   rows={10}
                   value={typedNotes}
                   onChange={(e) => setTypedNotes(e.target.value)}
-                  placeholder="Paste your study notes, formulas, lecture transcript, definitions, and concepts here..."
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-xs leading-relaxed transition-all"
+                  placeholder="Paste your study notes, formulas, definitions, and concepts here..."
+                  className={`${inputBaseClass} font-mono text-xs leading-relaxed`}
                 />
               </div>
             </div>
           )}
 
-          {/* Action Footer */}
-          <div className="pt-4 border-t border-slate-800 flex items-center justify-end space-x-3">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            >
+          <div className="pt-4 border-t border-[#E5E3F1] flex items-center justify-end gap-3">
+            <Button variant="ghost" onClick={onCancel}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               id="start-ai-analysis-btn"
-              type="button"
-              onClick={handleStartAnalysis}
+              variant="primary"
               disabled={activeMode === 'upload' ? !selectedFile : !typedNotes.trim()}
-              className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-sm shadow-lg shadow-indigo-600/30 flex items-center space-x-2 transition-all"
+              onClick={handleStartAnalysis}
             >
               <Sparkles className="w-4 h-4" />
-              <span>Start AI Material Analysis</span>
+              <span>Analyze Material</span>
               <ArrowRight className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       )}
     </div>
   );

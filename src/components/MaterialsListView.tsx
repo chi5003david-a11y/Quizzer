@@ -1,16 +1,13 @@
 import React, { useState } from 'react';
 import {
-  FileText,
   Search,
   Upload,
   PlusCircle,
-  ChevronRight,
   BookOpen,
-  CheckCircle2,
   Trash2,
-  Filter,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { Button, Card, ConfirmDialog, inputBaseClass } from './ui/DesignPrimitives';
 
 interface MaterialsListViewProps {
   onSelectMaterial: (materialId: string) => void;
@@ -23,9 +20,11 @@ export const MaterialsListView: React.FC<MaterialsListViewProps> = ({
   onOpenUpload,
   onCreateExamForMaterial,
 }) => {
-  const { materials, deleteMaterial } = useApp();
+  const { materials, deleteMaterial, loadSampleStudyKit } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [loadingSamples, setLoadingSamples] = useState(false);
 
   const filteredMaterials = materials.filter((mat) => {
     const matchesSearch =
@@ -36,46 +35,43 @@ export const MaterialsListView: React.FC<MaterialsListViewProps> = ({
   });
 
   return (
-    <div className="space-y-6 animate-fade-in pb-16">
+    <div className="space-y-6 animate-fade-in">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-serif">
+          <h1 className="text-2xl font-bold tracking-tight text-[#17152A]">
             Study Materials Library
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
+          <p className="text-sm text-[#77758A] mt-0.5">
             Access and manage your indexed PDFs, lecture notes, and study guides.
           </p>
         </div>
 
-        <button
-          onClick={onOpenUpload}
-          className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/30 flex items-center space-x-2 transition-all self-start sm:self-auto"
-        >
+        <Button variant="primary" onClick={onOpenUpload}>
           <Upload className="w-4 h-4" />
           <span>Upload New Material</span>
-        </button>
+        </Button>
       </div>
 
-      {/* Search & Filter Controls */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-md">
+      {/* Search & Filter Bar */}
+      <Card padding="sm" className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+          <Search className="w-4 h-4 text-[#77758A] absolute left-3.5 top-3" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search materials by title or concept..."
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className={`${inputBaseClass} pl-10 py-2`}
           />
         </div>
 
-        <div className="flex items-center space-x-2 text-xs">
-          <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <div className="flex items-center gap-2 shrink-0">
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            aria-label="Filter by file type"
+            className={`${inputBaseClass} py-2 w-auto`}
           >
             <option value="all">All File Types</option>
             <option value="pdf">PDF Documents</option>
@@ -83,89 +79,117 @@ export const MaterialsListView: React.FC<MaterialsListViewProps> = ({
             <option value="text">Typed Notes</option>
           </select>
         </div>
-      </div>
+      </Card>
 
       {/* Materials Cards Grid */}
       {filteredMaterials.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-800 p-12 text-center bg-slate-900/30">
-          <BookOpen className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-          <h3 className="text-base font-semibold text-white">No materials found</h3>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto mb-5">
+        <Card padding="lg" className="text-center border-dashed space-y-3">
+          <BookOpen className="w-10 h-10 text-[#77758A] mx-auto" />
+          <h3 className="text-base font-semibold text-[#17152A]">No materials found</h3>
+          <p className="text-xs text-[#77758A] max-w-sm mx-auto">
             {searchQuery
               ? 'Try adjusting your search query or clear filters.'
-              : 'Upload your first study document or choose a sample to start.'}
+              : 'Upload your first study document or load the sample kit to begin.'}
           </p>
-          <button
-            onClick={onOpenUpload}
-            className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold shadow-md"
-          >
-            Upload Study Material
-          </button>
-        </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <Button variant="primary" size="sm" onClick={onOpenUpload}>
+              Upload Study Material
+            </Button>
+            {materials.length === 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                loading={loadingSamples}
+                onClick={async () => {
+                  setLoadingSamples(true);
+                  try {
+                    await loadSampleStudyKit();
+                  } finally {
+                    setLoadingSamples(false);
+                  }
+                }}
+              >
+                Load Sample Study Kit
+              </Button>
+            )}
+          </div>
+        </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredMaterials.map((mat) => (
-            <div
+            <Card
               key={mat.id}
-              className="bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 transition-all shadow-md flex flex-col justify-between group"
+              padding="md"
+              className="hover:border-[#CFCBE4] transition-colors flex flex-col justify-between gap-4"
             >
               <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[#7655D9]">
                     {mat.fileType}
                   </span>
                   <button
-                    onClick={() => {
-                      if (window.confirm('Delete this material?')) {
-                        deleteMaterial(mat.id);
-                      }
-                    }}
-                    className="text-slate-500 hover:text-rose-400 p-1 transition-colors"
+                    type="button"
+                    onClick={() => setPendingDeleteId(mat.id)}
+                    className="p-1.5 rounded-lg text-[#77758A] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition-colors"
+                    aria-label={`Delete ${mat.title}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div>
+                <div className="space-y-1.5">
                   <h3
                     onClick={() => onSelectMaterial(mat.id)}
-                    className="font-semibold text-base text-white group-hover:text-indigo-300 transition-colors cursor-pointer line-clamp-1"
+                    className="font-semibold text-base text-[#17152A] hover:text-[#7655D9] transition-colors cursor-pointer line-clamp-1"
                   >
                     {mat.title}
                   </h3>
-                  <p className="text-xs text-slate-400 mt-1 line-clamp-3 leading-relaxed">
+                  <p className="text-xs text-[#77758A] line-clamp-3 leading-relaxed">
                     {mat.summary}
                   </p>
                 </div>
 
-                <div className="bg-slate-950/60 rounded-xl p-2.5 border border-slate-800/80 flex items-center justify-around text-[11px] text-slate-300">
-                  <span>{mat.stats.topicCount} Topics</span>
-                  <span>•</span>
-                  <span>{mat.stats.subtopicCount} Subtopics</span>
-                  <span>•</span>
-                  <span>~{mat.stats.estimatedStudyMinutes}m</span>
+                <div className="text-xs text-[#77758A] tabular-nums pt-1">
+                  {mat.stats.topicCount} Topics · {mat.stats.subtopicCount} Subtopics · ~{mat.stats.estimatedStudyMinutes}m
                 </div>
               </div>
 
-              <div className="pt-4 mt-4 border-t border-slate-800 flex items-center justify-between gap-2">
-                <button
+              <div className="pt-4 border-t border-[#E5E3F1] flex items-center justify-between gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => onSelectMaterial(mat.id)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition-all"
                 >
                   Explore Topics
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => onCreateExamForMaterial(mat.id)}
-                  className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition-all flex items-center space-x-1"
                 >
                   <PlusCircle className="w-3.5 h-3.5" />
                   <span>Create Exam</span>
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteId)}
+        title="Delete Study Material?"
+        description="This removes the indexed material and its extracted knowledge chunks from your account."
+        confirmLabel="Delete Material"
+        destructive
+        onCancel={() => setPendingDeleteId(null)}
+        onConfirm={() => {
+          if (pendingDeleteId) {
+            deleteMaterial(pendingDeleteId);
+          }
+          setPendingDeleteId(null);
+        }}
+      />
     </div>
   );
 };
